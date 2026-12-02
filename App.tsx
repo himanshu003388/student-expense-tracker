@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   ScrollView,
   Share,
   StyleSheet,
@@ -9,6 +11,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -72,6 +75,10 @@ export default function App() {
   });
   const [loaded, setLoaded] = useState(false);
   const [mainTab, setMainTab] = useState<MainTab>('expenses');
+  const mainTabRef = useRef<MainTab>(mainTab);
+  mainTabRef.current = mainTab;
+  const { width: screenWidth } = useWindowDimensions();
+  const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [period, setPeriod] = useState<PeriodFilter>('month');
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,6 +105,33 @@ export default function App() {
   dataRef.current = data;
   const authRef = useRef<StoredGoogleAuth | null>(googleAuth);
   authRef.current = googleAuth;
+
+  const switchMainTab = useCallback(
+    (tab: MainTab) => {
+      setMainTab(tab);
+      pagerRef.current?.scrollTo({
+        x: tab === 'udhaar' ? screenWidth : 0,
+        animated: true,
+      });
+    },
+    [screenWidth]
+  );
+
+  const handlePagerScrollEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (screenWidth <= 0) return;
+      const page = Math.round(e.nativeEvent.contentOffset.x / screenWidth);
+      setMainTab(page === 1 ? 'udhaar' : 'expenses');
+    },
+    [screenWidth]
+  );
+
+  useEffect(() => {
+    pagerRef.current?.scrollTo({
+      x: mainTabRef.current === 'udhaar' ? screenWidth : 0,
+      animated: false,
+    });
+  }, [screenWidth]);
 
   useEffect(() => {
     Promise.all([loadAppData(), loadGoogleAuth()]).then(([stored, auth]) => {
@@ -636,7 +670,7 @@ export default function App() {
               styles.mainSwitchBtn,
               mainTab === 'expenses' && { backgroundColor: theme.switchActiveBg },
             ]}
-            onPress={() => setMainTab('expenses')}
+            onPress={() => switchMainTab('expenses')}
           >
             <Text
               style={[
@@ -653,7 +687,7 @@ export default function App() {
               styles.mainSwitchBtn,
               mainTab === 'udhaar' && { backgroundColor: theme.switchActiveBg },
             ]}
-            onPress={() => setMainTab('udhaar')}
+            onPress={() => switchMainTab('udhaar')}
           >
             <Text
               style={[
@@ -668,31 +702,31 @@ export default function App() {
         </View>
 
         <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
+          ref={pagerRef}
+          horizontal
+          pagingEnabled
+          bounces={false}
+          directionalLockEnabled
+          showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          onMomentumScrollEnd={handlePagerScrollEnd}
+          style={styles.scroll}
         >
-          {mainTab === 'udhaar' ? (
-            <UdhaarSection
-              entries={data.udhaar}
+          <ScrollView
+            style={{ width: screenWidth }}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <SummaryCard
+              totalIncome={overallStats.totalIncome}
+              totalExpenses={overallStats.totalExpenses}
+              todayExpenses={overallStats.todayExpenses}
+              monthExpenses={overallStats.monthExpenses}
+              monthlyBudget={data.monthlyBudget}
               theme={theme}
-              onAdd={openAddUdhaar}
-              onEdit={openEditUdhaar}
-              onToggleSettle={handleToggleSettleUdhaar}
-              onClearSettled={handleClearSettledUdhaar}
+              onEditBudget={openBudgetModal}
             />
-          ) : (
-            <>
-              <SummaryCard
-                totalIncome={overallStats.totalIncome}
-                totalExpenses={overallStats.totalExpenses}
-                todayExpenses={overallStats.todayExpenses}
-                monthExpenses={overallStats.monthExpenses}
-                monthlyBudget={data.monthlyBudget}
-                theme={theme}
-                onEditBudget={openBudgetModal}
-              />
 
           <View style={styles.actionRow}>
             <TouchableOpacity
@@ -925,19 +959,43 @@ export default function App() {
               </View>
             ))
           )}
-            </>
-          )}
-
-          <View style={styles.footerWrap}>
-            <View
-              style={[
-                styles.footerPill,
-                theme.mode === 'light' && styles.footerPillLightBg,
-              ]}
-            >
-              <Text style={styles.footerText}>Made with 🤍 by HIMANSHU</Text>
+            <View style={styles.footerWrap}>
+              <View
+                style={[
+                  styles.footerPill,
+                  theme.mode === 'light' && styles.footerPillLightBg,
+                ]}
+              >
+                <Text style={styles.footerText}>Made with 🤍 by HIMANSHU</Text>
+              </View>
             </View>
-          </View>
+          </ScrollView>
+
+          <ScrollView
+            style={{ width: screenWidth }}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <UdhaarSection
+              entries={data.udhaar}
+              theme={theme}
+              onAdd={openAddUdhaar}
+              onEdit={openEditUdhaar}
+              onToggleSettle={handleToggleSettleUdhaar}
+              onClearSettled={handleClearSettledUdhaar}
+            />
+            <View style={styles.footerWrap}>
+              <View
+                style={[
+                  styles.footerPill,
+                  theme.mode === 'light' && styles.footerPillLightBg,
+                ]}
+              >
+                <Text style={styles.footerText}>Made with 🤍 by HIMANSHU</Text>
+              </View>
+            </View>
+          </ScrollView>
         </ScrollView>
 
         <TransactionModal
